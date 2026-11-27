@@ -51,7 +51,8 @@ def create_database():
             steps TEXT NOT NULL,
             mistakes TEXT NOT NULL,
             image TEXT NOT NULL,
-            image_alt TEXT NOT NULL
+            image_alt TEXT NOT NULL,
+            measure TEXT NOT NULL DEFAULT 'reps'
         )
     """)
 
@@ -64,6 +65,7 @@ def create_database():
             sets INTEGER NOT NULL,
             reps INTEGER NOT NULL,
             weight REAL,
+            seconds INTEGER,
             FOREIGN KEY (user_id) REFERENCES users (id),
             FOREIGN KEY (exercise_id) REFERENCES exercises (id)
         )
@@ -80,7 +82,8 @@ def create_database():
         )
     """)
 
-    # силовые показатели: какой вес и на сколько повторов человек может поднять
+    # силовые показатели: какой вес и на сколько повторов человек может поднять,
+    # а для упражнений на время (планка) - сколько секунд может продержаться
     conn.execute("""
         CREATE TABLE IF NOT EXISTS strength (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,10 +92,16 @@ def create_database():
             date TEXT NOT NULL,
             weight REAL NOT NULL,
             reps INTEGER NOT NULL,
+            seconds INTEGER,
             FOREIGN KEY (user_id) REFERENCES users (id),
             FOREIGN KEY (exercise_id) REFERENCES exercises (id)
         )
     """)
+
+    # если база создана старой версией сайта, в ней нет новых столбцов - добавляем их
+    add_column(conn, "exercises", "measure", "TEXT NOT NULL DEFAULT 'reps'")
+    add_column(conn, "records", "seconds", "INTEGER")
+    add_column(conn, "strength", "seconds", "INTEGER")
 
     # добавляем упражнения, которых ещё нет в базе
     # (так новые упражнения появятся и в старой базе)
@@ -106,10 +115,21 @@ def create_database():
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, exercise)
 
+    # упражнения, где важны не повторы, а время (сколько секунд держишь)
+    for name in TIME_EXERCISES:
+        conn.execute("UPDATE exercises SET measure = 'time' WHERE name = ?", (name,))
+
     conn.commit()
     conn.close()
 
     create_test_user()
+
+
+# добавляет столбец в таблицу, если его там ещё нет
+def add_column(conn, table, column, definition):
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info(" + table + ")")]
+    if column not in columns:
+        conn.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition)
 
 
 # тестовый аккаунт для проверки, почта и пароль задаются переменными окружения
@@ -132,13 +152,15 @@ def create_test_user():
 
         # несколько примерных записей, чтобы дневник не был пустым
         today = date.today()
+        # у планки (id 14) повторов нет, вместо них секунды в подходе
         examples = [
-            (user_id, 1, str(today - timedelta(days=1)), 4, 8, 60),
-            (user_id, 2, str(today - timedelta(days=1)), 4, 8, 50),
-            (user_id, 4, str(today - timedelta(days=3)), 3, 6, None),
+            (user_id, 1, str(today - timedelta(days=1)), 4, 8, 60, None),
+            (user_id, 2, str(today - timedelta(days=1)), 4, 8, 50, None),
+            (user_id, 14, str(today - timedelta(days=1)), 3, 0, None, 60),
+            (user_id, 4, str(today - timedelta(days=3)), 3, 6, None, None),
         ]
         conn.executemany(
-            "INSERT INTO records (user_id, exercise_id, date, sets, reps, weight) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO records (user_id, exercise_id, date, sets, reps, weight, seconds) VALUES (?, ?, ?, ?, ?, ?, ?)",
             examples,
         )
 
@@ -146,21 +168,27 @@ def create_test_user():
         conn.execute("INSERT INTO profiles (user_id, age, height, weight) VALUES (?, ?, ?, ?)",
                      (user_id, 20, 180, 75))
         strength = [
-            (user_id, 2, str(today - timedelta(days=30)), 60, 5),
-            (user_id, 2, str(today - timedelta(days=15)), 62.5, 5),
-            (user_id, 2, str(today - timedelta(days=1)), 65, 5),
-            (user_id, 1, str(today - timedelta(days=30)), 80, 5),
-            (user_id, 1, str(today - timedelta(days=1)), 90, 5),
-            (user_id, 4, str(today - timedelta(days=30)), 0, 6),
-            (user_id, 4, str(today - timedelta(days=3)), 0, 8),
+            (user_id, 2, str(today - timedelta(days=30)), 60, 5, None),
+            (user_id, 2, str(today - timedelta(days=15)), 62.5, 5, None),
+            (user_id, 2, str(today - timedelta(days=1)), 65, 5, None),
+            (user_id, 1, str(today - timedelta(days=30)), 80, 5, None),
+            (user_id, 1, str(today - timedelta(days=1)), 90, 5, None),
+            (user_id, 4, str(today - timedelta(days=30)), 0, 6, None),
+            (user_id, 4, str(today - timedelta(days=3)), 0, 8, None),
+            (user_id, 14, str(today - timedelta(days=30)), 0, 0, 60),
+            (user_id, 14, str(today - timedelta(days=3)), 0, 0, 105),
         ]
         conn.executemany(
-            "INSERT INTO strength (user_id, exercise_id, date, weight, reps) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO strength (user_id, exercise_id, date, weight, reps, seconds) VALUES (?, ?, ?, ?, ?, ?)",
             strength,
         )
         conn.commit()
 
     conn.close()
+
+
+# упражнения на время: в записях вместо повторов пишем секунды
+TIME_EXERCISES = ["Планка"]
 
 
 # Данные упражнений.

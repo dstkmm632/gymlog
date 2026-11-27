@@ -61,6 +61,19 @@ function kg(value) {
     return String(value).replace('.', ',');
 }
 
+// время: 45 -> «45 с», 90 -> «1 мин 30 с», 120 -> «2 мин»
+function timeText(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const rest = seconds % 60;
+    if (minutes === 0) {
+        return rest + '\u00a0с';
+    }
+    if (rest === 0) {
+        return minutes + '\u00a0мин';
+    }
+    return minutes + '\u00a0мин ' + rest + '\u00a0с';
+}
+
 // сегодняшняя дата в виде 2026-11-12 (для полей с датой)
 function todayText() {
     const now = new Date();
@@ -145,24 +158,69 @@ async function fillExerciseSelect(select) {
         const option = document.createElement('option');
         option.value = exercise.id;
         option.textContent = exercise.name;
+        option.dataset.measure = exercise.measure;   // reps или time (планка)
         select.append(option);
     }
 }
 
+// выбрано ли в списке упражнение на время (планка)
+function isTimeExercise(select) {
+    const option = select.options[select.selectedIndex];
+    return option.dataset.measure === 'time';
+}
+
 
 // ===== меню: «Профиль» вместо «Вход», если пользователь вошёл =====
+// пока не знаем, вошёл ли пользователь, пункт скрыт (см. style.css), иначе мелькает «Вход»
+// ответ сервера запоминаем в localStorage, чтобы в следующий раз показать пункт сразу
+
+const navLogin = document.querySelector('#nav-login');
+
+function setMenu(loggedIn) {
+    if (loggedIn) {
+        navLogin.textContent = 'Профиль';
+        navLogin.href = 'profile.html';
+    } else {
+        navLogin.textContent = 'Вход';
+        navLogin.href = 'login.html';
+    }
+    navLogin.classList.add('is-ready');
+}
+
+// запоминает, вошёл ли пользователь
+// try нужен, потому что в приватном режиме localStorage может не работать
+function rememberLogin(loggedIn) {
+    try {
+        localStorage.setItem('gymlog-logged-in', loggedIn ? 'yes' : 'no');
+    } catch (error) {
+        console.log(error);
+    }
+}
+
+function savedLogin() {
+    try {
+        return localStorage.getItem('gymlog-logged-in');
+    } catch (error) {
+        return null;
+    }
+}
 
 async function updateMenu() {
-    const link = document.querySelector('#nav-login');
+    // сразу показываем то, что запомнили в прошлый раз
+    const saved = savedLogin();
+    if (saved !== null) {
+        setMenu(saved === 'yes');
+    }
+
+    // потом уточняем у сервера
     try {
         const response = await fetch('/api/me');
         const me = await response.json();
-        if (me.logged_in) {
-            link.textContent = 'Профиль';
-            link.href = 'profile.html';
-        }
+        setMenu(me.logged_in);
+        rememberLogin(me.logged_in);
     } catch (error) {
         console.log(error);
+        setMenu(saved === 'yes');
     }
 }
 
@@ -431,6 +489,38 @@ if (exerciseName) {
 
 
 // ===== вход и регистрация =====
+// обе формы в одном блоке, какую показать – смотрим по адресу (#register или #login)
+
+const loginBox = document.querySelector('#login-box');
+const registerBox = document.querySelector('#register-box');
+
+function showAuthForm() {
+    const isRegister = window.location.hash === '#register';
+    if (isRegister) {
+        loginBox.classList.add('is-hidden');
+        registerBox.classList.remove('is-hidden');
+        document.title = 'Регистрация – GymLog';
+    } else {
+        registerBox.classList.add('is-hidden');
+        loginBox.classList.remove('is-hidden');
+        document.title = 'Вход – GymLog';
+    }
+}
+
+if (loginBox) {
+    showAuthForm();
+
+    // hashchange срабатывает, когда меняется часть адреса после #
+    window.addEventListener('hashchange', function () {
+        showAuthForm();
+        // ставим курсор в первое поле открытой формы
+        if (window.location.hash === '#register') {
+            document.querySelector('#reg-name').focus();
+        } else {
+            document.querySelector('#login-email').focus();
+        }
+    });
+}
 
 const loginForm = document.querySelector('#login-form');
 
@@ -464,6 +554,7 @@ if (loginForm) {
         try {
             const response = await sendData('/api/login', { email: email, password: password });
             if (response.ok) {
+                rememberLogin(true);
                 window.location.href = 'diary.html';
             } else {
                 result.textContent = await getErrorText(response);
@@ -516,6 +607,7 @@ if (registerForm) {
             const response = await sendData('/api/register', { name: name, email: email, password: password });
             if (response.ok) {
                 // после регистрации сервер сразу выполняет вход, открываем профиль
+                rememberLogin(true);
                 window.location.href = 'profile.html?new=1';
             } else {
                 result.textContent = await getErrorText(response);
@@ -544,8 +636,11 @@ function showRecords(records) {
     }
 
     for (const record of records) {
-        // 4 × 8, 50 кг (вес можно не указывать)
+        // 4 × 8, 50 кг (вес можно не указывать), для планки 3 × 1 мин
         let resultText = record.sets + ' × ' + record.reps;
+        if (record.measure === 'time') {
+            resultText = record.sets + ' × ' + timeText(record.seconds);
+        }
         if (record.weight !== null) {
             resultText += ', ' + kg(record.weight) + '\u00a0кг';
         }
@@ -626,8 +721,24 @@ async function openDiary() {
     }
 }
 
+// для планки поле «Повторы» превращается в «Секунд в подходе»
+function updateRepsField() {
+    const label = document.querySelector('label[for=reps]');
+    const reps = document.querySelector('#reps');
+    if (isTimeExercise(document.querySelector('#exercise'))) {
+        label.textContent = 'Секунд в подходе';
+        reps.max = 600;
+    } else {
+        label.textContent = 'Повторы';
+        reps.max = 50;
+    }
+    showError('reps', '');
+}
+
 if (diaryForm) {
     openDiary();
+
+    document.querySelector('#exercise').addEventListener('change', updateRepsField);
 
     diaryForm.addEventListener('submit', async function (event) {
         event.preventDefault();
@@ -661,7 +772,11 @@ if (diaryForm) {
             showError('sets', '');
         }
 
-        if (reps === '' || Number(reps) < 1 || Number(reps) > 50) {
+        const isTime = isTimeExercise(document.querySelector('#exercise'));
+        if (isTime && (reps === '' || Number(reps) < 5 || Number(reps) > 600)) {
+            showError('reps', 'Время подхода от 5 до 600 секунд');
+            ok = false;
+        } else if (!isTime && (reps === '' || Number(reps) < 1 || Number(reps) > 50)) {
             showError('reps', 'Повторов должно быть от 1 до 50');
             ok = false;
         } else {
@@ -686,18 +801,26 @@ if (diaryForm) {
             weightValue = Number(weight);
         }
 
+        const record = {
+            exercise_id: Number(exercise),
+            date: date,
+            sets: Number(sets),
+            weight: weightValue
+        };
+        // для планки в поле записаны секунды, для остальных упражнений - повторы
+        if (isTime) {
+            record.seconds = Number(reps);
+        } else {
+            record.reps = Number(reps);
+        }
+
         try {
-            const response = await sendData('/api/records', {
-                exercise_id: Number(exercise),
-                date: date,
-                sets: Number(sets),
-                reps: Number(reps),
-                weight: weightValue
-            });
+            const response = await sendData('/api/records', record);
 
             if (response.ok) {
                 result.textContent = 'Запись сохранена';
                 diaryForm.reset();
+                updateRepsField();
                 document.querySelector('#date').value = todayText();
                 await loadRecords();
             } else {
@@ -835,6 +958,7 @@ if (profileForm) {
 
     document.querySelector('#logout-btn').addEventListener('click', async function () {
         await sendData('/api/logout', {});
+        rememberLogin(false);
         window.location.href = 'index.html';
     });
 }
@@ -844,8 +968,11 @@ if (profileForm) {
 
 const strengthForm = document.querySelector('#strength-form');
 
-// 60 кг × 5 или «свой вес × 8»
+// 60 кг × 5, «свой вес × 8» или для планки «1 мин 30 с»
 function liftText(item) {
+    if (item.measure === 'time') {
+        return timeText(item.seconds);
+    }
     if (item.weight === 0) {
         return 'свой вес × ' + item.reps;
     }
@@ -854,6 +981,17 @@ function liftText(item) {
 
 // разница между первым и последним результатом
 function diffText(first, last) {
+    if (first.measure === 'time') {
+        const timeDiff = last.seconds - first.seconds;
+        if (timeDiff === 0) {
+            return { text: 'без изменений', up: null };
+        }
+        const percent = Math.round(timeDiff / first.seconds * 100);
+        const text = (timeDiff > 0 ? '+' : '-') + timeText(Math.abs(timeDiff)) +
+            ' (' + (percent > 0 ? '+' : '') + percent + ' %)';
+        return { text: text, up: timeDiff > 0 };
+    }
+
     const weightDiff = last.weight - first.weight;
     const repsDiff = last.reps - first.reps;
 
@@ -993,11 +1131,55 @@ async function deleteStrength(id) {
     }
 }
 
+// проверяет поля «минуты» и «секунды» и возвращает время в секундах (или null, если ошибка)
+function readTime() {
+    const minutes = document.querySelector('#st-minutes').value;
+    const seconds = document.querySelector('#st-seconds').value;
+    let ok = true;
+
+    // пустое поле считаем нулём: можно написать только минуты или только секунды
+    if (minutes !== '' && (Number(minutes) < 0 || Number(minutes) > 60 || !Number.isInteger(Number(minutes)))) {
+        showError('st-minutes', 'Минут от 0 до 60');
+        ok = false;
+    } else {
+        showError('st-minutes', '');
+    }
+    if (seconds !== '' && (Number(seconds) < 0 || Number(seconds) > 59 || !Number.isInteger(Number(seconds)))) {
+        showError('st-seconds', 'Секунд от 0 до 59');
+        ok = false;
+    } else {
+        showError('st-seconds', '');
+    }
+    if (!ok) {
+        return null;
+    }
+
+    const total = Number(minutes) * 60 + Number(seconds);
+    if (total < 5 || total > 3600) {
+        showError('st-seconds', 'Время от 5 секунд до 60 минут');
+        return null;
+    }
+    return total;
+}
+
 if (strengthForm) {
+    // для планки вместо веса и повторов показываем минуты и секунды
+    document.querySelector('#st-exercise').addEventListener('change', function () {
+        const isTime = isTimeExercise(this);
+        if (isTime) {
+            document.querySelector('#st-reps-fields').classList.add('is-hidden');
+            document.querySelector('#st-time-fields').classList.remove('is-hidden');
+        } else {
+            document.querySelector('#st-time-fields').classList.add('is-hidden');
+            document.querySelector('#st-reps-fields').classList.remove('is-hidden');
+        }
+    });
+
     strengthForm.addEventListener('submit', async function (event) {
         event.preventDefault();
 
-        const exercise = document.querySelector('#st-exercise').value;
+        const exerciseSelect = document.querySelector('#st-exercise');
+        const exercise = exerciseSelect.value;
         const date = document.querySelector('#st-date').value;
         const weight = document.querySelector('#st-weight').value;
         const reps = document.querySelector('#st-reps').value;
@@ -1018,18 +1200,31 @@ if (strengthForm) {
             showError('st-date', '');
         }
 
-        if (weight === '' || Number(weight) < 0 || Number(weight) > 500) {
-            showError('st-weight', 'Вес от 0 до 500 кг (0 – свой вес)');
-            ok = false;
-        } else {
-            showError('st-weight', '');
-        }
+        const data = { exercise_id: Number(exercise), date: date };
 
-        if (reps === '' || Number(reps) < 1 || Number(reps) > 100) {
-            showError('st-reps', 'Повторов должно быть от 1 до 100');
-            ok = false;
+        if (exercise !== '' && isTimeExercise(exerciseSelect)) {
+            // планка: только время
+            const seconds = readTime();
+            if (seconds === null) {
+                ok = false;
+            }
+            data.seconds = seconds;
         } else {
-            showError('st-reps', '');
+            if (weight === '' || Number(weight) < 0 || Number(weight) > 500) {
+                showError('st-weight', 'Вес от 0 до 500 кг (0 – свой вес)');
+                ok = false;
+            } else {
+                showError('st-weight', '');
+            }
+
+            if (reps === '' || Number(reps) < 1 || Number(reps) > 100) {
+                showError('st-reps', 'Повторов должно быть от 1 до 100');
+                ok = false;
+            } else {
+                showError('st-reps', '');
+            }
+            data.weight = Number(weight);
+            data.reps = Number(reps);
         }
 
         result.classList.remove('is-error');
@@ -1039,17 +1234,14 @@ if (strengthForm) {
         }
 
         try {
-            const response = await sendData('/api/strength', {
-                exercise_id: Number(exercise),
-                date: date,
-                weight: Number(weight),
-                reps: Number(reps)
-            });
+            const response = await sendData('/api/strength', data);
 
             if (response.ok) {
                 result.textContent = 'Результат добавлен';
                 document.querySelector('#st-weight').value = '';
                 document.querySelector('#st-reps').value = '';
+                document.querySelector('#st-minutes').value = '';
+                document.querySelector('#st-seconds').value = '';
                 await loadStrength();
             } else {
                 result.classList.add('is-error');

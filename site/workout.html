@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Подбор тренировки – GymLog</title>
-    <!-- ?v=4, чтобы браузер не брал старые стили и скрипты из кэша -->
-    <link rel="stylesheet" href="css/style.css?v=4">
-    <script src="js/script.js?v=4" defer></script>
+    <!-- ?v=5, чтобы браузер не брал старые стили и скрипты из кэша -->
+    <link rel="stylesheet" href="css/style.css?v=5">
+    <script src="js/script.js?v=5" defer></script>
 </head>
 <body>
     <header>
@@ -19,7 +19,7 @@
                     <li><a href="workout.html" class="active">Тренировка</a></li>
                     <li><a href="diary.html">Дневник</a></li>
                     <li><a href="nutrition.html">КБЖУ</a></li>
-                    <li><a href="contacts.html">Контакты</a></li>
+                    <li><a href="feedback.html">Обратная связь</a></li>
                     <li><a href="login.html" id="nav-login">Вход</a></li>
                 </ul>
             </nav>
@@ -88,8 +88,26 @@
     </main>
 
     <footer>
+        <div class="container footer-inner">
+            <div>
+                <p class="footer-title">GymLog</p>
+                <p>Дневник тренировок.<br>Учебный проект.</p>
+                <p><a href="feedback.html">Написать нам</a></p>
+            </div>
+            <address>
+                <p class="footer-title">Контакты</p>
+                <p>г. Санкт-Петербург, ул. Спортивная, д. 7</p>
+                <p><a href="tel:+78120000000">+7 (812) 000-00-00</a></p>
+                <p><a href="mailto:gymlog@example.com">gymlog@example.com</a></p>
+            </address>
+            <div>
+                <p class="footer-title">Режим работы</p>
+                <p>пн–пт с 10:00 до 19:00</p>
+                <p>сб–вс выходной</p>
+            </div>
+        </div>
         <div class="container">
-            <p>&copy; 2026 GymLog – дневник тренировок. Учебный проект.</p>
+            <p class="copyright">&copy; 2026 GymLog</p>
         </div>
     </footer>
 </body>
