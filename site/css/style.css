@@ -136,6 +136,16 @@ nav a.active {
     border-bottom-color: var(--accent);
 }
 
+/* «Вход» / «Профиль»: пункт скрыт, пока скрипт не узнает, вошёл ли пользователь,
+   чтобы при загрузке страницы не мелькал не тот пункт */
+#nav-login {
+    visibility: hidden;
+}
+
+#nav-login.is-ready {
+    visibility: visible;
+}
+
 /* ===== основная часть ===== */
 
 /* main.container, а не просто main: иначе отступы перебивает правило .container */
@@ -755,29 +765,75 @@ details table {
     margin-top: 8px;
 }
 
-/* ===== контакты ===== */
+/* ===== вход и регистрация: один блок по центру ===== */
 
-address {
-    font-style: normal;
+.auth {
+    max-width: 520px;
+    margin-left: auto;
+    margin-right: auto;
 }
 
-address p {
-    margin: 0 0 6px;
+.auth .muted {
+    margin: 0 0 18px;
 }
 
-/* ===== подвал ===== */
+.auth-switch {
+    margin: 18px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--line-soft);
+    text-align: center;
+    color: var(--muted);
+}
+
+.auth-switch a {
+    font-weight: 700;
+}
+
+/* ===== обратная связь ===== */
+
+.feedback {
+    max-width: 760px;
+}
+
+.feedback form {
+    max-width: none;
+}
+
+/* ===== подвал с контактами ===== */
 
 footer {
     margin-top: 20px;
-    padding: 18px 0;
+    padding: 24px 0 16px;
     background-color: var(--header);
     border-top: 1px solid var(--line-soft);
     color: var(--muted);
     font-size: 0.9rem;
 }
 
+.footer-inner {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 18px;
+}
+
+address {
+    font-style: normal;
+}
+
 footer p {
-    margin: 0;
+    margin: 0 0 6px;
+}
+
+footer .footer-title {
+    margin-bottom: 8px;
+    color: var(--text);
+    font-weight: 700;
+}
+
+footer .copyright {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
 }
 
 /* ===== экраны пошире ===== */
@@ -785,13 +841,6 @@ footer p {
 @media (min-width: 600px) {
     .panel {
         padding: 20px;
-    }
-
-    .header-inner {
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-        padding-bottom: 0;
     }
 
     .hero {
@@ -826,14 +875,27 @@ footer p {
     .search-row .btn {
         margin-top: 30px;
     }
+
+    .footer-inner {
+        grid-template-columns: repeat(3, 1fr);
+    }
 }
 
 @media (min-width: 900px) {
+    /* логотип и меню в одну строку, когда меню помещается целиком */
+    .header-inner {
+        flex-direction: row;
+        justify-content: space-between;
+        align-items: center;
+        padding-bottom: 0;
+    }
+
+    /* два блока рядом; по умолчанию в grid блоки растягиваются по высоте,
+       поэтому оба блока в строке одного размера */
     .two-columns {
         display: grid;
         grid-template-columns: 1fr 1fr;
         gap: 24px;
-        align-items: start;
     }
 
     .features {

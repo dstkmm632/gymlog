@@ -3,15 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Профиль — GymLog</title>
-    <!-- ?v=4 - номер версии: при изменении стилей браузер загрузит файлы заново, а не возьмёт старые из кэша -->
-    <link rel="stylesheet" href="css/style.css?v=4">
-    <script src="js/script.js?v=4" defer></script>
+    <title>Профиль – GymLog</title>
+    <!-- ?v=5 - номер версии: при изменении стилей браузер загрузит файлы заново, а не возьмёт старые из кэша -->
+    <link rel="stylesheet" href="css/style.css?v=5">
+    <script src="js/script.js?v=5" defer></script>
 </head>
 <body>
     <header>
         <div class="container header-inner">
-            <a href="index.html" class="logo"><img src="img/logo.svg" alt="GymLog — на главную" width="150" height="44"></a>
+            <a href="index.html" class="logo"><img src="img/logo.svg" alt="GymLog – на главную" width="150" height="44"></a>
             <nav>
                 <ul>
                     <li><a href="index.html">Главная</a></li>
@@ -19,7 +19,7 @@
                     <li><a href="workout.html">Тренировка</a></li>
                     <li><a href="diary.html">Дневник</a></li>
                     <li><a href="nutrition.html">КБЖУ</a></li>
-                    <li><a href="contacts.html">Контакты</a></li>
+                    <li><a href="feedback.html">Обратная связь</a></li>
                     <li><a href="login.html" id="nav-login" class="active">Вход</a></li>
                 </ul>
             </nav>
@@ -32,7 +32,7 @@
         <p id="profile-status">Загрузка...</p>
 
         <!-- показывается, если пользователь не вошёл -->
-        <p id="profile-guest" class="panel is-hidden">Чтобы открыть профиль, <a href="login.html">войдите или зарегистрируйтесь</a>.</p>
+        <p id="profile-guest" class="panel is-hidden">Чтобы открыть профиль, <a href="login.html">войдите</a> или <a href="login.html#register">зарегистрируйтесь</a>.</p>
 
         <div id="profile-content" class="is-hidden">
             <p id="profile-welcome" class="note is-hidden">Аккаунт создан! Заполните данные о себе и запишите свои силовые результаты.</p>
@@ -71,7 +71,7 @@
 
                 <section class="panel" id="strength">
                     <h2>Новый силовой результат</h2>
-                    <p class="muted">Укажите, какой вес и на сколько повторов вы сейчас поднимаете. Позже внесите новый результат — ниже будет видна разница.</p>
+                    <p class="muted">Укажите, какой вес и на сколько повторов вы сейчас поднимаете, а для планки – сколько времени держите. Позже внесите новый результат, и ниже будет видна разница.</p>
                     <form id="strength-form" action="#" method="post" novalidate>
                     <div class="field">
                         <label for="st-exercise">Упражнение</label>
@@ -85,9 +85,10 @@
                         <input type="date" id="st-date" name="date" required aria-describedby="st-date-error">
                         <p class="error" id="st-date-error"></p>
                     </div>
-                        <div class="form-row">
+                        <!-- для обычных упражнений: вес и повторы -->
+                        <div class="form-row" id="st-reps-fields">
                     <div class="field">
-                        <label for="st-weight">Вес, кг (0 — свой вес)</label>
+                        <label for="st-weight">Вес, кг (0 – свой вес)</label>
                         <input type="number" id="st-weight" name="weight" min="0" max="500" step="0.5" required aria-describedby="st-weight-error">
                         <p class="error" id="st-weight-error"></p>
                     </div>
@@ -95,6 +96,19 @@
                         <label for="st-reps">Повторы</label>
                         <input type="number" id="st-reps" name="reps" min="1" max="100" required aria-describedby="st-reps-error">
                         <p class="error" id="st-reps-error"></p>
+                    </div>
+                        </div>
+                        <!-- для планки: сколько минут и секунд держится -->
+                        <div class="form-row is-hidden" id="st-time-fields">
+                    <div class="field">
+                        <label for="st-minutes">Минуты</label>
+                        <input type="number" id="st-minutes" name="minutes" min="0" max="60" placeholder="0" aria-describedby="st-minutes-error">
+                        <p class="error" id="st-minutes-error"></p>
+                    </div>
+                    <div class="field">
+                        <label for="st-seconds">Секунды</label>
+                        <input type="number" id="st-seconds" name="seconds" min="0" max="59" placeholder="0" aria-describedby="st-seconds-error">
+                        <p class="error" id="st-seconds-error"></p>
                     </div>
                         </div>
                         <button type="submit" class="btn btn-accent">Добавить результат</button>
@@ -114,8 +128,26 @@
     </main>
 
     <footer>
+        <div class="container footer-inner">
+            <div>
+                <p class="footer-title">GymLog</p>
+                <p>Дневник тренировок.<br>Учебный проект.</p>
+                <p><a href="feedback.html">Написать нам</a></p>
+            </div>
+            <address>
+                <p class="footer-title">Контакты</p>
+                <p>г. Санкт-Петербург, ул. Спортивная, д. 7</p>
+                <p><a href="tel:+78120000000">+7 (812) 000-00-00</a></p>
+                <p><a href="mailto:gymlog@example.com">gymlog@example.com</a></p>
+            </address>
+            <div>
+                <p class="footer-title">Режим работы</p>
+                <p>пн–пт с 10:00 до 19:00</p>
+                <p>сб–вс выходной</p>
+            </div>
+        </div>
         <div class="container">
-            <p>&copy; 2026 GymLog — дневник тренировок. Учебный проект.</p>
+            <p class="copyright">&copy; 2026 GymLog</p>
         </div>
     </footer>
 </body>

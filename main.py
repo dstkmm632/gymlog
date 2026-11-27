@@ -48,7 +48,8 @@ class RecordData(BaseModel):
     exercise_id: int
     date: str
     sets: int
-    reps: int
+    reps: Optional[int] = None      # повторы в подходе
+    seconds: Optional[int] = None   # или секунды в подходе (для планки)
     weight: Optional[float] = None
 
 
@@ -62,8 +63,9 @@ class ProfileData(BaseModel):
 class StrengthData(BaseModel):
     exercise_id: int
     date: str
-    weight: float
-    reps: int
+    weight: float = 0
+    reps: Optional[int] = None      # повторы
+    seconds: Optional[int] = None   # или время в секундах (для планки)
 
 
 # почта только латиницей: буквы, цифры, точка, дефис и т.п., потом @ и домен
@@ -81,6 +83,17 @@ def check_date(text):
         date.fromisoformat(text)
     except ValueError:
         raise HTTPException(status_code=400, detail="Неправильная дата")
+
+
+# как считается упражнение: "reps" - повторами, "time" - временем (планка)
+def get_measure(exercise_id):
+    conn = get_connection()
+    exercise = conn.execute("SELECT measure FROM exercises WHERE id = ?", (exercise_id,)).fetchone()
+    conn.close()
+
+    if exercise is None:
+        raise HTTPException(status_code=400, detail="Такого упражнения нет")
+    return exercise["measure"]
 
 
 # возвращает пользователя, который сейчас вошёл, или ошибку 401
@@ -251,7 +264,7 @@ def get_strength(request: Request):
     conn = get_connection()
     rows = conn.execute("""
         SELECT strength.id, strength.exercise_id, strength.date, strength.weight, strength.reps,
-               exercises.name AS exercise
+               strength.seconds, exercises.name AS exercise, exercises.measure
         FROM strength
         JOIN exercises ON exercises.id = strength.exercise_id
         WHERE strength.user_id = ?
@@ -266,20 +279,28 @@ def add_strength(data: StrengthData, request: Request):
     user = get_current_user(request)
 
     check_date(data.date)
-    if data.weight < 0 or data.weight > 500:
-        raise HTTPException(status_code=400, detail="Вес должен быть от 0 до 500 кг")
-    if data.reps < 1 or data.reps > 100:
-        raise HTTPException(status_code=400, detail="Повторов должно быть от 1 до 100")
+    measure = get_measure(data.exercise_id)
+
+    if measure == "time":
+        # планка: записываем только время, вес и повторы не нужны
+        if data.seconds is None or data.seconds < 5 or data.seconds > 3600:
+            raise HTTPException(status_code=400, detail="Время должно быть от 5 секунд до 60 минут")
+        weight = 0
+        reps = 0
+        seconds = data.seconds
+    else:
+        if data.weight < 0 or data.weight > 500:
+            raise HTTPException(status_code=400, detail="Вес должен быть от 0 до 500 кг")
+        if data.reps is None or data.reps < 1 or data.reps > 100:
+            raise HTTPException(status_code=400, detail="Повторов должно быть от 1 до 100")
+        weight = data.weight
+        reps = data.reps
+        seconds = None
 
     conn = get_connection()
-    exercise = conn.execute("SELECT id FROM exercises WHERE id = ?", (data.exercise_id,)).fetchone()
-    if exercise is None:
-        conn.close()
-        raise HTTPException(status_code=400, detail="Такого упражнения нет")
-
     cursor = conn.execute(
-        "INSERT INTO strength (user_id, exercise_id, date, weight, reps) VALUES (?, ?, ?, ?, ?)",
-        (user["id"], data.exercise_id, data.date, data.weight, data.reps),
+        "INSERT INTO strength (user_id, exercise_id, date, weight, reps, seconds) VALUES (?, ?, ?, ?, ?, ?)",
+        (user["id"], data.exercise_id, data.date, weight, reps, seconds),
     )
     conn.commit()
     conn.close()
@@ -310,7 +331,7 @@ def get_records(request: Request):
     conn = get_connection()
     rows = conn.execute("""
         SELECT records.id, records.date, records.sets, records.reps, records.weight,
-               exercises.name AS exercise
+               records.seconds, exercises.name AS exercise, exercises.measure
         FROM records
         JOIN exercises ON exercises.id = records.exercise_id
         WHERE records.user_id = ?
@@ -328,20 +349,26 @@ def add_record(data: RecordData, request: Request):
     check_date(data.date)
     if data.sets < 1 or data.sets > 10:
         raise HTTPException(status_code=400, detail="Подходов должно быть от 1 до 10")
-    if data.reps < 1 or data.reps > 50:
-        raise HTTPException(status_code=400, detail="Повторов должно быть от 1 до 50")
     if data.weight is not None and (data.weight < 0 or data.weight > 500):
         raise HTTPException(status_code=400, detail="Вес должен быть от 0 до 500 кг")
 
-    conn = get_connection()
-    exercise = conn.execute("SELECT id FROM exercises WHERE id = ?", (data.exercise_id,)).fetchone()
-    if exercise is None:
-        conn.close()
-        raise HTTPException(status_code=400, detail="Такого упражнения нет")
+    measure = get_measure(data.exercise_id)
+    if measure == "time":
+        # планка: вместо повторов секунды в каждом подходе
+        if data.seconds is None or data.seconds < 5 or data.seconds > 600:
+            raise HTTPException(status_code=400, detail="Время подхода должно быть от 5 до 600 секунд")
+        reps = 0
+        seconds = data.seconds
+    else:
+        if data.reps is None or data.reps < 1 or data.reps > 50:
+            raise HTTPException(status_code=400, detail="Повторов должно быть от 1 до 50")
+        reps = data.reps
+        seconds = None
 
+    conn = get_connection()
     cursor = conn.execute(
-        "INSERT INTO records (user_id, exercise_id, date, sets, reps, weight) VALUES (?, ?, ?, ?, ?, ?)",
-        (user["id"], data.exercise_id, data.date, data.sets, data.reps, data.weight),
+        "INSERT INTO records (user_id, exercise_id, date, sets, reps, weight, seconds) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (user["id"], data.exercise_id, data.date, data.sets, reps, data.weight, seconds),
     )
     conn.commit()
     conn.close()

@@ -3,15 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Упражнение — GymLog</title>
-    <!-- ?v=4 - номер версии: при изменении стилей браузер загрузит файлы заново, а не возьмёт старые из кэша -->
-    <link rel="stylesheet" href="css/style.css?v=4">
-    <script src="js/script.js?v=4" defer></script>
+    <title>Упражнение – GymLog</title>
+    <!-- ?v=5 - номер версии: при изменении стилей браузер загрузит файлы заново, а не возьмёт старые из кэша -->
+    <link rel="stylesheet" href="css/style.css?v=5">
+    <script src="js/script.js?v=5" defer></script>
 </head>
 <body>
     <header>
         <div class="container header-inner">
-            <a href="index.html" class="logo"><img src="img/logo.svg" alt="GymLog — на главную" width="150" height="44"></a>
+            <a href="index.html" class="logo"><img src="img/logo.svg" alt="GymLog – на главную" width="150" height="44"></a>
             <nav>
                 <ul>
                     <li><a href="index.html">Главная</a></li>
@@ -19,7 +19,7 @@
                     <li><a href="workout.html">Тренировка</a></li>
                     <li><a href="diary.html">Дневник</a></li>
                     <li><a href="nutrition.html">КБЖУ</a></li>
-                    <li><a href="contacts.html">Контакты</a></li>
+                    <li><a href="feedback.html">Обратная связь</a></li>
                     <li><a href="login.html" id="nav-login">Вход</a></li>
                 </ul>
             </nav>
@@ -62,8 +62,26 @@
     </main>
 
     <footer>
+        <div class="container footer-inner">
+            <div>
+                <p class="footer-title">GymLog</p>
+                <p>Дневник тренировок.<br>Учебный проект.</p>
+                <p><a href="feedback.html">Написать нам</a></p>
+            </div>
+            <address>
+                <p class="footer-title">Контакты</p>
+                <p>г. Санкт-Петербург, ул. Спортивная, д. 7</p>
+                <p><a href="tel:+78120000000">+7 (812) 000-00-00</a></p>
+                <p><a href="mailto:gymlog@example.com">gymlog@example.com</a></p>
+            </address>
+            <div>
+                <p class="footer-title">Режим работы</p>
+                <p>пн–пт с 10:00 до 19:00</p>
+                <p>сб–вс выходной</p>
+            </div>
+        </div>
         <div class="container">
-            <p>&copy; 2026 GymLog — дневник тренировок. Учебный проект.</p>
+            <p class="copyright">&copy; 2026 GymLog</p>
         </div>
     </footer>
 </body>
