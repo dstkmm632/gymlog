@@ -31,6 +31,15 @@ app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
 create_database()
 
 
+# без этого Safari иногда показывает старые страницы из кэша
+# no-cache: браузер каждый раз спрашивает сервер, не поменялась ли страница (если нет, приходит 304)
+@app.middleware("http")
+async def no_old_pages(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 # ---------- данные, которые приходят от браузера ----------
 
 class RegisterData(BaseModel):
