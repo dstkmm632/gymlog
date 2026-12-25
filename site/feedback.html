@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Обратная связь – GymLog</title>
-    <!-- ?v=5, чтобы браузер не брал старые стили и скрипты из кэша -->
-    <link rel="stylesheet" href="css/style.css?v=5">
-    <script src="js/script.js?v=5" defer></script>
+    <!-- ?v=6, чтобы браузер не брал старые стили и скрипты из кэша -->
+    <link rel="stylesheet" href="css/style.css?v=6">
+    <script src="js/script.js?v=6" defer></script>
 </head>
 <body>
     <header>
@@ -36,7 +36,7 @@
                 <div class="form-row">
                     <div class="field">
                         <label for="name">Имя</label>
-                        <input type="text" id="name" name="name" required aria-describedby="name-error">
+                        <input type="text" id="name" name="name" maxlength="50" required aria-describedby="name-error">
                         <p class="error" id="name-error"></p>
                     </div>
                     <div class="field">
@@ -47,7 +47,7 @@
                 </div>
                     <div class="field">
                         <label for="message">Сообщение</label>
-                        <textarea id="message" name="message" rows="6" required aria-describedby="message-error"></textarea>
+                        <textarea id="message" name="message" rows="6" maxlength="1000" required aria-describedby="message-error"></textarea>
                         <p class="error" id="message-error"></p>
                     </div>
                 <button type="submit" class="btn btn-accent">Отправить</button>

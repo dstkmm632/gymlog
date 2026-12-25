@@ -98,6 +98,33 @@ def create_database():
         )
     """)
 
+    # сообщения из формы обратной связи
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            message TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    # дневник питания: продукт, сколько граммов съел и КБЖУ продукта на 100 г
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS food_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            date TEXT NOT NULL,
+            product TEXT NOT NULL,
+            grams REAL NOT NULL,
+            kcal REAL,
+            protein REAL,
+            fat REAL,
+            carbs REAL,
+            FOREIGN KEY (user_id) REFERENCES users (id)
+        )
+    """)
+
     # если база создана старой версией сайта, в ней нет новых столбцов - добавляем их
     add_column(conn, "exercises", "measure", "TEXT NOT NULL DEFAULT 'reps'")
     add_column(conn, "records", "seconds", "INTEGER")
@@ -181,6 +208,16 @@ def create_test_user():
         conn.executemany(
             "INSERT INTO strength (user_id, exercise_id, date, weight, reps, seconds) VALUES (?, ?, ?, ?, ?, ?)",
             strength,
+        )
+
+        # пара продуктов в дневнике питания за сегодня (КБЖУ на 100 г)
+        food = [
+            (user_id, str(today), "Творог 5%", 200, 121, 17, 5, 1.8),
+            (user_id, str(today), "Куриная грудка", 150, 113, 23.6, 1.9, 0.4),
+        ]
+        conn.executemany(
+            "INSERT INTO food_log (user_id, date, product, grams, kcal, protein, fat, carbs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            food,
         )
         conn.commit()
 

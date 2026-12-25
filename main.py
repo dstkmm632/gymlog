@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 import bcrypt
@@ -18,17 +18,37 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from database import create_database, get_connection
+from database import DB_PATH, create_database, get_connection
 
 app = FastAPI(title="GymLog")
 
-# ключ, которым подписывается cookie с сессией, берётся из переменной окружения
-# если переменной нет (локальный запуск), создаётся случайный ключ
-SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
-app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY)
-
 # при запуске создаём таблицы и заполняем упражнения
 create_database()
+
+
+# ключ, которым подписывается cookie с сессией.
+# Обычно он задаётся переменной окружения SECRET_KEY (на Render и в .env).
+# Если её нет, ключ создаётся один раз и сохраняется в файл рядом с базой,
+# иначе после каждого перезапуска сервера вход бы слетал
+def load_secret_key():
+    key = os.environ.get("SECRET_KEY")
+    if key:
+        return key
+
+    path = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "secret_key.txt")
+    if os.path.exists(path):
+        with open(path) as f:
+            key = f.read().strip()
+        if key:
+            return key
+
+    key = secrets.token_hex(32)
+    with open(path, "w") as f:
+        f.write(key)
+    return key
+
+
+app.add_middleware(SessionMiddleware, secret_key=load_secret_key())
 
 
 # без этого Safari иногда показывает старые страницы из кэша
@@ -77,6 +97,23 @@ class StrengthData(BaseModel):
     seconds: Optional[int] = None   # или время в секундах (для планки)
 
 
+class FeedbackData(BaseModel):
+    name: str
+    email: str
+    message: str
+
+
+class FoodLogData(BaseModel):
+    date: str
+    product: str
+    grams: float
+    # КБЖУ на 100 г, в базе Open Food Facts какого-то значения может не быть
+    kcal: Optional[float] = None
+    protein: Optional[float] = None
+    fat: Optional[float] = None
+    carbs: Optional[float] = None
+
+
 # почта только латиницей: буквы, цифры, точка, дефис и т.п., потом @ и домен
 EMAIL_PATTERN = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
 
@@ -87,11 +124,30 @@ def check_email(email):
         raise HTTPException(status_code=400, detail="Почту нужно вводить латиницей, например ivan@mail.ru")
 
 
-def check_date(text):
+# «сегодня» у пользователя. Сервер может стоять в другом часовом поясе,
+# поэтому браузер присылает заголовок X-Timezone-Offset – смещение в минутах,
+# как его считает getTimezoneOffset() в JavaScript (для Москвы -180)
+def user_today(request: Request):
     try:
-        date.fromisoformat(text)
+        offset = int(request.headers.get("X-Timezone-Offset", "0"))
+    except ValueError:
+        offset = 0
+    # часовые пояса бывают от UTC-12 до UTC+14
+    offset = max(-14 * 60, min(12 * 60, offset))
+    return (datetime.now(timezone.utc) - timedelta(minutes=offset)).date()
+
+
+def parse_date(text):
+    try:
+        return date.fromisoformat(text)
     except ValueError:
         raise HTTPException(status_code=400, detail="Неправильная дата")
+
+
+# дата записи: правильная и не позже сегодняшней
+def check_date(text, request):
+    if parse_date(text) > user_today(request):
+        raise HTTPException(status_code=400, detail="Дата не может быть позже сегодняшней")
 
 
 # как считается упражнение: "reps" - повторами, "time" - временем (планка)
@@ -146,17 +202,21 @@ def get_exercise(exercise_id: int):
 
 @app.post("/api/register")
 def register(data: RegisterData, request: Request):
+    # пробелы по краям не считаем, поэтому пароль из одних пробелов не пройдёт
     name = data.name.strip()
     email = data.email.strip().lower()
+    password = data.password.strip()
 
-    if len(name) < 2:
-        raise HTTPException(status_code=400, detail="Имя должно быть не короче 2 букв")
+    if len(name) < 2 or len(name) > 50:
+        raise HTTPException(status_code=400, detail="Имя должно быть от 2 до 50 символов")
+    if len(email) > 100:
+        raise HTTPException(status_code=400, detail="Слишком длинная почта")
     check_email(email)
-    if len(data.password) < 6 or len(data.password) > 50:
-        raise HTTPException(status_code=400, detail="Пароль должен быть от 6 до 50 символов")
+    if len(password) < 6 or len(password) > 50:
+        raise HTTPException(status_code=400, detail="Пароль должен быть от 6 до 50 символов, пробелы по краям не считаются")
 
     # пароль храним только в виде хеша
-    password_hash = bcrypt.hashpw(data.password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
     conn = get_connection()
     try:
@@ -187,7 +247,9 @@ def login(data: LoginData, request: Request):
     if user is None:
         raise HTTPException(status_code=401, detail="Неверная почта или пароль")
 
-    password_ok = bcrypt.checkpw(data.password.encode("utf-8"), user["password_hash"].encode("utf-8"))
+    # при регистрации пробелы по краям обрезались, значит и здесь их убираем
+    password = data.password.strip()
+    password_ok = bcrypt.checkpw(password.encode("utf-8"), user["password_hash"].encode("utf-8"))
     if not password_ok:
         raise HTTPException(status_code=401, detail="Неверная почта или пароль")
 
@@ -287,7 +349,7 @@ def get_strength(request: Request):
 def add_strength(data: StrengthData, request: Request):
     user = get_current_user(request)
 
-    check_date(data.date)
+    check_date(data.date, request)
     measure = get_measure(data.exercise_id)
 
     if measure == "time":
@@ -333,55 +395,111 @@ def delete_strength(strength_id: int, request: Request):
 
 # ---------- записи дневника (только свои) ----------
 
+# отбор: по упражнению и по датам «с» и «по», всё можно не указывать
 @app.get("/api/records")
-def get_records(request: Request):
+def get_records(request: Request, exercise_id: Optional[int] = None,
+                date_from: Optional[str] = None, date_to: Optional[str] = None):
     user = get_current_user(request)
 
-    conn = get_connection()
-    rows = conn.execute("""
-        SELECT records.id, records.date, records.sets, records.reps, records.weight,
-               records.seconds, exercises.name AS exercise, exercises.measure
+    sql = """
+        SELECT records.id, records.exercise_id, records.date, records.sets, records.reps,
+               records.weight, records.seconds, exercises.name AS exercise, exercises.measure
         FROM records
         JOIN exercises ON exercises.id = records.exercise_id
         WHERE records.user_id = ?
-        ORDER BY records.date DESC, records.id DESC
-    """, (user["id"],)).fetchall()
+    """
+    params = [user["id"]]
+
+    if exercise_id is not None:
+        sql += " AND records.exercise_id = ?"
+        params.append(exercise_id)
+    if date_from:
+        parse_date(date_from)
+        sql += " AND records.date >= ?"
+        params.append(date_from)
+    if date_to:
+        parse_date(date_to)
+        sql += " AND records.date <= ?"
+        params.append(date_to)
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(status_code=400, detail="Начальная дата позже конечной")
+
+    sql += " ORDER BY records.date DESC, records.id DESC"
+
+    conn = get_connection()
+    rows = conn.execute(sql, params).fetchall()
     conn.close()
     return [dict(row) for row in rows]
+
+
+# проверяет запись и возвращает, что сохранить: (повторы, секунды, вес)
+# проверяем ещё раз на сервере, потому что проверку в браузере можно обойти
+def check_record(data, request):
+    check_date(data.date, request)
+    if data.sets < 1 or data.sets > 10:
+        raise HTTPException(status_code=400, detail="Подходов должно быть от 1 до 10")
+
+    measure = get_measure(data.exercise_id)
+    if measure == "time":
+        # планка: только секунды в каждом подходе, повторов и веса нет
+        if data.seconds is None or data.seconds < 5 or data.seconds > 600:
+            raise HTTPException(status_code=400, detail="Время подхода должно быть от 5 до 600 секунд")
+        return 0, data.seconds, None
+
+    if data.reps is None or data.reps < 1 or data.reps > 50:
+        raise HTTPException(status_code=400, detail="Повторов должно быть от 1 до 50")
+    if data.weight is not None and (data.weight < 0 or data.weight > 500):
+        raise HTTPException(status_code=400, detail="Вес должен быть от 0 до 500 кг")
+    return data.reps, None, data.weight
 
 
 @app.post("/api/records")
 def add_record(data: RecordData, request: Request):
     user = get_current_user(request)
-
-    # проверяем данные ещё раз на сервере, проверку в браузере можно обойти
-    check_date(data.date)
-    if data.sets < 1 or data.sets > 10:
-        raise HTTPException(status_code=400, detail="Подходов должно быть от 1 до 10")
-    if data.weight is not None and (data.weight < 0 or data.weight > 500):
-        raise HTTPException(status_code=400, detail="Вес должен быть от 0 до 500 кг")
-
-    measure = get_measure(data.exercise_id)
-    if measure == "time":
-        # планка: вместо повторов секунды в каждом подходе
-        if data.seconds is None or data.seconds < 5 or data.seconds > 600:
-            raise HTTPException(status_code=400, detail="Время подхода должно быть от 5 до 600 секунд")
-        reps = 0
-        seconds = data.seconds
-    else:
-        if data.reps is None or data.reps < 1 or data.reps > 50:
-            raise HTTPException(status_code=400, detail="Повторов должно быть от 1 до 50")
-        reps = data.reps
-        seconds = None
+    reps, seconds, weight = check_record(data, request)
 
     conn = get_connection()
     cursor = conn.execute(
         "INSERT INTO records (user_id, exercise_id, date, sets, reps, weight, seconds) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (user["id"], data.exercise_id, data.date, data.sets, reps, data.weight, seconds),
+        (user["id"], data.exercise_id, data.date, data.sets, reps, weight, seconds),
     )
     conn.commit()
     conn.close()
     return {"id": cursor.lastrowid}
+
+
+@app.put("/api/records/{record_id}")
+def update_record(record_id: int, data: RecordData, request: Request):
+    user = get_current_user(request)
+    reps, seconds, weight = check_record(data, request)
+
+    # меняем только свою запись
+    conn = get_connection()
+    cursor = conn.execute("""
+        UPDATE records SET exercise_id = ?, date = ?, sets = ?, reps = ?, weight = ?, seconds = ?
+        WHERE id = ? AND user_id = ?
+    """, (data.exercise_id, data.date, data.sets, reps, weight, seconds, record_id, user["id"]))
+    conn.commit()
+    conn.close()
+
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    return {"ok": True}
+
+
+@app.delete("/api/records/{record_id}")
+def delete_record(record_id: int, request: Request):
+    user = get_current_user(request)
+
+    # удаляем только свою запись
+    conn = get_connection()
+    cursor = conn.execute("DELETE FROM records WHERE id = ? AND user_id = ?", (record_id, user["id"]))
+    conn.commit()
+    conn.close()
+
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    return {"ok": True}
 
 
 # ---------- подбор тренировки ----------
@@ -404,8 +522,10 @@ PLANS = {
     90: (7, 4),
 }
 
-# в каком порядке берём группы мышц для тренировки на всё тело
-FULLBODY_ORDER = ["legs", "chest", "back", "shoulders", "arms", "core", "legs"]
+# группы мышц для тренировки на всё тело: крупные и мелкие
+BIG_MUSCLES = ["legs", "chest", "back"]
+SMALL_MUSCLES = ["shoulders", "arms", "core"]
+MUSCLE_ORDER = BIG_MUSCLES + SMALL_MUSCLES
 
 
 def rest_time(level):
@@ -449,11 +569,25 @@ def make_workout(type: str = "fullbody", minutes: int = 45):
     note = ""
     chosen = []
     if type == "fullbody":
-        # по одному упражнению на каждую группу мышц
-        for muscle in FULLBODY_ORDER[:count]:
+        # группы берём случайно, по очереди крупную и мелкую, чтобы даже за 30 минут
+        # проработать разные части тела, а не только ноги, грудь и спину
+        big = random.sample(BIG_MUSCLES, len(BIG_MUSCLES))
+        small = random.sample(SMALL_MUSCLES, len(SMALL_MUSCLES))
+        groups = []
+        while len(groups) < count and (big or small):
+            if big:
+                groups.append(big.pop())
+            if small and len(groups) < count:
+                groups.append(small.pop())
+        # на 90 минут упражнений больше, чем групп: добавляем ещё одну крупную группу
+        while len(groups) < count:
+            groups.append(random.choice(BIG_MUSCLES))
+        # в тренировке идём от крупных групп к мелким: ноги, грудь, спина, плечи, руки, пресс
+        groups.sort(key=MUSCLE_ORDER.index)
+
+        for muscle in groups:
             variants = [ex for ex in rows if ex["muscle"] == muscle and ex not in chosen]
-            if variants:
-                chosen.append(random.choice(variants))
+            chosen.append(random.choice(variants))
     else:
         variants = [ex for ex in rows if ex["muscle"] == type]
         if len(variants) < count:
@@ -488,6 +622,111 @@ def make_workout(type: str = "fullbody", minutes: int = 45):
         "note": note,
         "exercises": exercises,
     }
+
+
+# ---------- обратная связь ----------
+
+@app.post("/api/feedback")
+def send_feedback(data: FeedbackData):
+    name = data.name.strip()
+    email = data.email.strip().lower()
+    message = data.message.strip()
+
+    if len(name) < 2 or len(name) > 50:
+        raise HTTPException(status_code=400, detail="Имя должно быть от 2 до 50 символов")
+    if len(email) > 100:
+        raise HTTPException(status_code=400, detail="Слишком длинная почта")
+    check_email(email)
+    if len(message) < 10 or len(message) > 1000:
+        raise HTTPException(status_code=400, detail="Сообщение должно быть от 10 до 1000 символов")
+
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO feedback (name, email, message, created_at) VALUES (?, ?, ?, ?)",
+        (name, email, message, datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
+    )
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+# ---------- дневник питания (только свой) ----------
+
+# значение на порцию: на 100 г умножаем на граммы и делим на 100
+def portion(value, grams):
+    if value is None:
+        return None
+    return round(value * grams / 100, 1)
+
+
+@app.get("/api/food-log")
+def get_food_log(request: Request, day: Optional[str] = None):
+    user = get_current_user(request)
+    # день можно не указывать, тогда берём сегодняшний
+    if day is None:
+        day = str(user_today(request))
+    parse_date(day)
+
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM food_log WHERE user_id = ? AND date = ? ORDER BY id",
+        (user["id"], day),
+    ).fetchall()
+    conn.close()
+
+    items = []
+    total = {"kcal": 0, "protein": 0, "fat": 0, "carbs": 0}
+    for row in rows:
+        item = {"id": row["id"], "product": row["product"], "grams": row["grams"]}
+        for key in total:
+            item[key] = portion(row[key], row["grams"])
+            if item[key] is not None:
+                total[key] += item[key]
+        items.append(item)
+
+    for key in total:
+        total[key] = round(total[key], 1)
+    return {"date": day, "items": items, "total": total}
+
+
+@app.post("/api/food-log")
+def add_food_log(data: FoodLogData, request: Request):
+    user = get_current_user(request)
+    check_date(data.date, request)
+
+    product = data.product.strip()
+    if len(product) < 1 or len(product) > 100:
+        raise HTTPException(status_code=400, detail="Название продукта должно быть от 1 до 100 символов")
+    if data.grams < 1 or data.grams > 2000:
+        raise HTTPException(status_code=400, detail="Порция должна быть от 1 до 2000 г")
+    if data.kcal is not None and (data.kcal < 0 or data.kcal > 900):
+        raise HTTPException(status_code=400, detail="Калорий на 100 г должно быть от 0 до 900")
+    for value in (data.protein, data.fat, data.carbs):
+        if value is not None and (value < 0 or value > 100):
+            raise HTTPException(status_code=400, detail="Белков, жиров и углеводов на 100 г должно быть от 0 до 100 г")
+
+    conn = get_connection()
+    cursor = conn.execute(
+        "INSERT INTO food_log (user_id, date, product, grams, kcal, protein, fat, carbs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (user["id"], data.date, product, data.grams, data.kcal, data.protein, data.fat, data.carbs),
+    )
+    conn.commit()
+    conn.close()
+    return {"id": cursor.lastrowid}
+
+
+@app.delete("/api/food-log/{item_id}")
+def delete_food_log(item_id: int, request: Request):
+    user = get_current_user(request)
+
+    conn = get_connection()
+    cursor = conn.execute("DELETE FROM food_log WHERE id = ? AND user_id = ?", (item_id, user["id"]))
+    conn.commit()
+    conn.close()
+
+    if cursor.rowcount == 0:
+        raise HTTPException(status_code=404, detail="Запись не найдена")
+    return {"ok": True}
 
 
 # ---------- КБЖУ: запасной путь через наш сервер ----------

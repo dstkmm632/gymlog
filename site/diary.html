@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Мой дневник – GymLog</title>
-    <!-- ?v=5, чтобы браузер не брал старые стили и скрипты из кэша -->
-    <link rel="stylesheet" href="css/style.css?v=5">
-    <script src="js/script.js?v=5" defer></script>
+    <!-- ?v=6, чтобы браузер не брал старые стили и скрипты из кэша -->
+    <link rel="stylesheet" href="css/style.css?v=6">
+    <script src="js/script.js?v=6" defer></script>
 </head>
 <body>
     <header>
@@ -39,7 +39,7 @@
         <div id="diary-content" class="is-hidden">
             <div class="two-columns">
                 <section class="panel">
-                    <h2>Новая запись</h2>
+                    <h2 id="diary-form-title">Новая запись</h2>
                     <form id="diary-form" action="#" method="post" novalidate>
                     <div class="field">
                         <label for="date">Дата</label>
@@ -65,12 +65,15 @@
                         <p class="error" id="reps-error"></p>
                     </div>
                         </div>
-                    <div class="field">
+                    <div class="field" id="weight-field">
                         <label for="weight">Вес, кг</label>
                         <input type="number" id="weight" name="weight" min="0" max="500" step="0.5" aria-describedby="weight-error">
                         <p class="error" id="weight-error"></p>
                     </div>
-                        <button type="submit" class="btn btn-accent">Сохранить</button>
+                        <div class="buttons form-buttons">
+                            <button type="submit" class="btn btn-accent" id="diary-submit">Сохранить</button>
+                            <button type="button" class="btn btn-outline is-hidden" id="diary-cancel">Отмена</button>
+                        </div>
                         <p class="result" id="diary-result"></p>
                     </form>
                 </section>
@@ -89,14 +92,39 @@
 
             <section class="panel">
                 <h2>Мои записи</h2>
+
+                <!-- отбор записей по упражнению и датам -->
+                <form id="records-filter" class="records-filter" action="#" method="get" novalidate>
+                    <div class="field">
+                        <label for="filter-exercise">Упражнение</label>
+                        <select id="filter-exercise" name="exercise">
+                            <option value="">Все упражнения</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="filter-from">С даты</label>
+                        <input type="date" id="filter-from" name="from">
+                    </div>
+                    <div class="field">
+                        <label for="filter-to">По дату</label>
+                        <input type="date" id="filter-to" name="to" aria-describedby="filter-to-error">
+                        <p class="error" id="filter-to-error"></p>
+                    </div>
+                    <div class="field buttons filter-buttons">
+                        <button type="submit" class="btn">Показать</button>
+                        <button type="button" class="btn btn-outline" id="filter-reset">Сбросить</button>
+                    </div>
+                </form>
+
                 <p id="no-records" class="is-hidden">Записей пока нет. Добавьте первую тренировку.</p>
                 <div class="table-wrap">
-                    <table>
+                    <table class="records-table">
                         <thead>
                             <tr>
                                 <th>Дата</th>
                                 <th>Упражнение</th>
                                 <th>Результат</th>
+                                <th><span class="visually-hidden">Действия</span></th>
                             </tr>
                         </thead>
                         <tbody id="records"></tbody>

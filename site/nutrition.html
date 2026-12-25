@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>КБЖУ продуктов – GymLog</title>
-    <!-- ?v=5, чтобы браузер не брал старые стили и скрипты из кэша -->
-    <link rel="stylesheet" href="css/style.css?v=5">
-    <script src="js/script.js?v=5" defer></script>
+    <!-- ?v=6, чтобы браузер не брал старые стили и скрипты из кэша -->
+    <link rel="stylesheet" href="css/style.css?v=6">
+    <script src="js/script.js?v=6" defer></script>
 </head>
 <body>
     <header>
@@ -57,6 +57,47 @@
                 <li><button type="button" class="chip" data-food="яйца">Яйца</button></li>
                 <li><button type="button" class="chip" data-food="протеин">Протеин</button></li>
             </ul>
+        </section>
+
+        <!-- дневник питания: сохраняется после входа -->
+        <section class="panel" id="food-diary">
+            <h2>Мой дневник питания</h2>
+            <p id="food-diary-guest" class="is-hidden">Чтобы сохранять продукты в дневник питания, <a href="login.html">войдите</a> или <a href="login.html#register">зарегистрируйтесь</a>.</p>
+
+            <div id="food-diary-content" class="is-hidden">
+                <div class="field food-date">
+                    <label for="food-date">День</label>
+                    <input type="date" id="food-date" name="date" aria-describedby="food-date-error">
+                    <p class="error" id="food-date-error"></p>
+                </div>
+                <p class="muted">Найдите продукт, укажите порцию и нажмите «В дневник» – продукт добавится на выбранный день.</p>
+                <p id="no-food-log">За этот день ничего не записано.</p>
+                <div class="table-wrap is-hidden" id="food-log-table">
+                    <table class="food-table">
+                        <thead>
+                            <tr>
+                                <th>Продукт</th>
+                                <th>Граммы</th>
+                                <th>Ккал</th>
+                                <th>Белки</th>
+                                <th>Жиры</th>
+                                <th>Углеводы</th>
+                                <th><span class="visually-hidden">Действия</span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="food-log"></tbody>
+                        <tfoot>
+                            <tr>
+                                <th scope="row" colspan="2">Итого за день</th>
+                                <td id="total-kcal" data-after="ккал">0</td>
+                                <td id="total-protein" data-before="Б">0</td>
+                                <td id="total-fat" data-before="Ж">0</td>
+                                <td id="total-carbs" data-before="У">0</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
         </section>
 
         <p id="food-status" class="is-hidden"></p>

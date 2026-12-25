@@ -31,11 +31,15 @@ function checkEmail(email) {
     return '';
 }
 
-// отправляет данные на сервер в формате JSON
-async function sendData(url, data) {
+// отправляет данные на сервер в формате JSON (по умолчанию методом POST)
+// X-Timezone-Offset – часовой пояс пользователя, по нему сервер понимает, какое у него «сегодня»
+async function sendData(url, data, method) {
     const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: method || 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Timezone-Offset': String(new Date().getTimezoneOffset())
+        },
         body: JSON.stringify(data)
     });
     return response;
@@ -74,12 +78,39 @@ function timeText(seconds) {
     return minutes + '\u00a0мин ' + rest + '\u00a0с';
 }
 
-// сегодняшняя дата в виде 2026-11-12 (для полей с датой)
+// дата в виде 2026-11-12 по местному времени
+// (toISOString не подходит: он считает по UTC, и ночью дата съезжает на сутки)
+function dateText(d) {
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + month + '-' + day;
+}
+
+// сегодняшняя дата (для полей с датой)
 function todayText() {
-    const now = new Date();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return now.getFullYear() + '-' + month + '-' + day;
+    return dateText(new Date());
+}
+
+// дата n дней назад
+function daysAgoText(n) {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return dateText(d);
+}
+
+// проверка поля с датой: заполнено и не позже сегодняшнего дня
+function checkDate(id) {
+    const value = document.querySelector('#' + id).value;
+    if (value === '') {
+        showError(id, 'Выберите дату');
+        return false;
+    }
+    if (value > todayText()) {
+        showError(id, 'Дата не может быть позже сегодняшней');
+        return false;
+    }
+    showError(id, '');
+    return true;
 }
 
 // 1 день, 2 дня, 5 дней
@@ -149,8 +180,11 @@ async function loadExercises() {
 }
 
 // заполняет выпадающий список упражнениями
-async function fillExerciseSelect(select) {
-    const exercises = await loadExercises();
+// (список можно передать готовым, чтобы не загружать его второй раз)
+async function fillExerciseSelect(select, exercises) {
+    if (!exercises) {
+        exercises = await loadExercises();
+    }
     exercises.sort(function (a, b) {
         return a.name.localeCompare(b.name);
     });
@@ -228,20 +262,22 @@ updateMenu();
 
 
 // ===== форма обратной связи =====
+// сообщение сохраняется на сервере, и только после ответа сервера пишем «отправлено»
 
 const feedbackForm = document.querySelector('#feedback-form');
 
 if (feedbackForm) {
-    feedbackForm.addEventListener('submit', function (event) {
+    feedbackForm.addEventListener('submit', async function (event) {
         event.preventDefault();
 
         const name = document.querySelector('#name').value.trim();
         const email = document.querySelector('#email').value.trim();
         const message = document.querySelector('#message').value.trim();
+        const result = document.querySelector('#feedback-result');
         let ok = true;
 
-        if (name.length < 2) {
-            showError('name', 'Введите имя (минимум 2 буквы)');
+        if (name.length < 2 || name.length > 50) {
+            showError('name', 'Имя должно быть от 2 до 50 символов');
             ok = false;
         } else {
             showError('name', '');
@@ -253,20 +289,36 @@ if (feedbackForm) {
             ok = false;
         }
 
-        if (message.length < 10) {
-            showError('message', 'Сообщение слишком короткое (минимум 10 символов)');
+        if (message.length < 10 || message.length > 1000) {
+            showError('message', 'Сообщение должно быть от 10 до 1000 символов');
             ok = false;
         } else {
             showError('message', '');
         }
 
-        const result = document.querySelector('#feedback-result');
-        if (ok) {
-            result.textContent = 'Спасибо! Сообщение отправлено.';
-            feedbackForm.reset();
-        } else {
-            result.textContent = '';
+        result.textContent = '';
+        result.classList.remove('is-error');
+        if (!ok) {
+            return;
         }
+
+        const button = feedbackForm.querySelector('button');
+        button.disabled = true;
+        try {
+            const response = await sendData('/api/feedback', { name: name, email: email, message: message });
+            if (response.ok) {
+                result.textContent = 'Спасибо! Сообщение отправлено.';
+                feedbackForm.reset();
+            } else {
+                result.classList.add('is-error');
+                result.textContent = await getErrorText(response);
+            }
+        } catch (error) {
+            console.log(error);
+            result.classList.add('is-error');
+            result.textContent = 'Не удалось отправить сообщение. Сервер не отвечает, попробуйте позже.';
+        }
+        button.disabled = false;
     });
 }
 
@@ -574,12 +626,13 @@ if (registerForm) {
 
         const name = document.querySelector('#reg-name').value.trim();
         const email = document.querySelector('#reg-email').value.trim();
-        const password = document.querySelector('#reg-password').value;
+        // пробелы по краям пароля не считаем (сервер их тоже обрезает)
+        const password = document.querySelector('#reg-password').value.trim();
         const result = document.querySelector('#register-result');
         let ok = true;
 
-        if (name.length < 2) {
-            showError('reg-name', 'Имя должно быть не короче 2 букв');
+        if (name.length < 2 || name.length > 50) {
+            showError('reg-name', 'Имя должно быть от 2 до 50 символов');
             ok = false;
         } else {
             showError('reg-name', '');
@@ -592,7 +645,7 @@ if (registerForm) {
         }
 
         if (password.length < 6 || password.length > 50) {
-            showError('reg-password', 'Пароль должен быть от 6 до 50 символов');
+            showError('reg-password', 'Пароль от 6 до 50 символов, пробелы по краям не считаются');
             ok = false;
         } else {
             showError('reg-password', '');
@@ -623,53 +676,94 @@ if (registerForm) {
 // ===== дневник =====
 
 const diaryForm = document.querySelector('#diary-form');
+let editingId = null;   // номер записи, которую сейчас меняем (null – добавляем новую)
 
-// показывает записи в таблице и считает итог за 7 дней
-function showRecords(records) {
+// результат: 4 × 8, 50 кг (вес можно не указывать), для планки 3 × 1 мин
+function recordText(record) {
+    let text = record.sets + ' × ' + record.reps;
+    if (record.measure === 'time') {
+        text = record.sets + ' × ' + timeText(record.seconds);
+    }
+    if (record.weight !== null) {
+        text += ', ' + kg(record.weight) + '\u00a0кг';
+    }
+    return text;
+}
+
+// ячейка таблицы; before и after – подписи, которые видны на телефоне (например «Б 34», «200 г»)
+function addCell(row, text, before, after) {
+    const cell = document.createElement('td');
+    cell.textContent = text;
+    if (before) {
+        cell.dataset.before = before;
+    }
+    if (after) {
+        cell.dataset.after = after;
+    }
+    row.append(cell);
+}
+
+// кнопка-ссылка в таблице: «Изменить», «Удалить»
+function createLinkButton(text, onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'link-btn';
+    button.textContent = text;
+    button.addEventListener('click', onClick);
+    return button;
+}
+
+// показывает записи в таблице
+function showRecords(records, filtered) {
     const table = document.querySelector('#records');
+    const empty = document.querySelector('#no-records');
     table.textContent = '';
 
     if (records.length === 0) {
-        document.querySelector('#no-records').classList.remove('is-hidden');
+        if (filtered) {
+            empty.textContent = 'По этому отбору записей нет.';
+        } else {
+            empty.textContent = 'Записей пока нет. Добавьте первую тренировку.';
+        }
+        empty.classList.remove('is-hidden');
     } else {
-        document.querySelector('#no-records').classList.add('is-hidden');
+        empty.classList.add('is-hidden');
     }
 
     for (const record of records) {
-        // 4 × 8, 50 кг (вес можно не указывать), для планки 3 × 1 мин
-        let resultText = record.sets + ' × ' + record.reps;
-        if (record.measure === 'time') {
-            resultText = record.sets + ' × ' + timeText(record.seconds);
-        }
-        if (record.weight !== null) {
-            resultText += ', ' + kg(record.weight) + '\u00a0кг';
-        }
-
         const row = document.createElement('tr');
         addCell(row, niceDate(record.date));
         addCell(row, record.exercise);
-        addCell(row, resultText);
+        addCell(row, recordText(record));
+
+        const cell = document.createElement('td');
+        cell.className = 'actions';
+        const edit = createLinkButton('Изменить', function () {
+            startEdit(record);
+        });
+        edit.classList.add('edit-btn');
+        const remove = createLinkButton('Удалить', function () {
+            deleteRecord(record.id);
+        });
+        cell.append(edit, remove);
+        row.append(cell);
         table.append(row);
     }
+}
 
-    // итог за последние 7 дней
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 6);
-    const fromDate = weekAgo.toISOString().slice(0, 10);
-
+// итог за 7 дней: сюда приходят только записи за неделю (сервер отбирает их по датам)
+function showSummary(records) {
     const days = [];
     let sets = 0;
     let total = 0;
 
     for (const record of records) {
-        if (record.date >= fromDate) {
-            if (!days.includes(record.date)) {
-                days.push(record.date);
-            }
-            sets += record.sets;
-            if (record.weight !== null) {
-                total += record.sets * record.reps * record.weight;
-            }
+        if (!days.includes(record.date)) {
+            days.push(record.date);
+        }
+        sets += record.sets;
+        if (record.weight !== null) {
+            total += record.sets * record.reps * record.weight;
         }
     }
 
@@ -678,18 +772,48 @@ function showRecords(records) {
     document.querySelector('#sum-weight').textContent = Math.round(total);
 }
 
-function addCell(row, text) {
-    const cell = document.createElement('td');
-    cell.textContent = text;
-    row.append(cell);
-}
+// загружает записи с сервера, filter – отбор по упражнению и датам
+async function fetchRecords(filter) {
+    const params = new URLSearchParams();
+    if (filter.exercise) {
+        params.set('exercise_id', filter.exercise);
+    }
+    if (filter.from) {
+        params.set('date_from', filter.from);
+    }
+    if (filter.to) {
+        params.set('date_to', filter.to);
+    }
 
-async function loadRecords() {
-    const response = await fetch('/api/records');
+    let url = '/api/records';
+    if (params.toString() !== '') {
+        url += '?' + params.toString();
+    }
+
+    const response = await fetch(url);
     if (!response.ok) {
         throw new Error('Ошибка сервера: ' + response.status);
     }
-    showRecords(await response.json());
+    return await response.json();
+}
+
+// отбор, который сейчас выбран над таблицей
+function currentFilter() {
+    return {
+        exercise: document.querySelector('#filter-exercise').value,
+        from: document.querySelector('#filter-from').value,
+        to: document.querySelector('#filter-to').value
+    };
+}
+
+// обновляет таблицу (с учётом отбора) и итог за неделю
+async function loadRecords() {
+    const filter = currentFilter();
+    const filtered = filter.exercise !== '' || filter.from !== '' || filter.to !== '';
+    showRecords(await fetchRecords(filter), filtered);
+
+    // неделя считается по местной дате: сегодня и 6 дней до него, будущие даты не попадают
+    showSummary(await fetchRecords({ from: daysAgoText(6), to: todayText() }));
 }
 
 async function openDiary() {
@@ -708,12 +832,17 @@ async function openDiary() {
             throw new Error('Ошибка сервера: ' + response.status);
         }
 
-        const records = await response.json();
         document.querySelector('#diary-content').classList.remove('is-hidden');
+        // дату в будущем выбрать нельзя
+        for (const id of ['date', 'filter-from', 'filter-to']) {
+            document.querySelector('#' + id).max = todayText();
+        }
         document.querySelector('#date').value = todayText();
 
-        await fillExerciseSelect(document.querySelector('#exercise'));
-        showRecords(records);
+        const exercises = await loadExercises();
+        await fillExerciseSelect(document.querySelector('#exercise'), exercises);
+        await fillExerciseSelect(document.querySelector('#filter-exercise'), exercises);
+        await loadRecords();
     } catch (error) {
         console.log(error);
         status.classList.remove('is-hidden');
@@ -721,24 +850,96 @@ async function openDiary() {
     }
 }
 
-// для планки поле «Повторы» превращается в «Секунд в подходе»
+// для планки поле «Повторы» превращается в «Секунд в подходе», а вес не нужен
 function updateRepsField() {
     const label = document.querySelector('label[for=reps]');
     const reps = document.querySelector('#reps');
-    if (isTimeExercise(document.querySelector('#exercise'))) {
+    const isTime = isTimeExercise(document.querySelector('#exercise'));
+    if (isTime) {
         label.textContent = 'Секунд в подходе';
         reps.max = 600;
+        document.querySelector('#weight').value = '';
+        document.querySelector('#weight-field').classList.add('is-hidden');
     } else {
         label.textContent = 'Повторы';
         reps.max = 50;
+        document.querySelector('#weight-field').classList.remove('is-hidden');
     }
     showError('reps', '');
+}
+
+// открывает запись в форме, чтобы её изменить
+function startEdit(record) {
+    editingId = record.id;
+    for (const id of ['date', 'exercise', 'sets', 'reps', 'weight']) {
+        showError(id, '');
+    }
+
+    document.querySelector('#date').value = record.date;
+    document.querySelector('#exercise').value = record.exercise_id;
+    updateRepsField();
+    document.querySelector('#sets').value = record.sets;
+    if (record.measure === 'time') {
+        document.querySelector('#reps').value = record.seconds;
+    } else {
+        document.querySelector('#reps').value = record.reps;
+    }
+    if (record.weight === null) {
+        document.querySelector('#weight').value = '';
+    } else {
+        document.querySelector('#weight').value = record.weight;
+    }
+
+    document.querySelector('#diary-form-title').textContent = 'Изменить запись';
+    document.querySelector('#diary-submit').textContent = 'Сохранить изменения';
+    document.querySelector('#diary-cancel').classList.remove('is-hidden');
+    document.querySelector('#diary-result').textContent = '';
+
+    document.querySelector('#diary-form-title').scrollIntoView({ behavior: 'smooth' });
+    document.querySelector('#sets').focus({ preventScroll: true });
+}
+
+// возвращает форму к добавлению новой записи
+function stopEdit() {
+    editingId = null;
+    diaryForm.reset();
+    updateRepsField();
+    document.querySelector('#date').value = todayText();
+    document.querySelector('#diary-form-title').textContent = 'Новая запись';
+    document.querySelector('#diary-submit').textContent = 'Сохранить';
+    document.querySelector('#diary-cancel').classList.add('is-hidden');
+}
+
+async function deleteRecord(id) {
+    if (!confirm('Удалить запись?')) {
+        return;
+    }
+    const result = document.querySelector('#diary-result');
+    try {
+        const response = await fetch('/api/records/' + id, { method: 'DELETE' });
+        if (response.ok) {
+            if (editingId === id) {
+                stopEdit();
+            }
+            result.textContent = 'Запись удалена';
+            await loadRecords();
+        } else {
+            result.textContent = await getErrorText(response);
+        }
+    } catch (error) {
+        console.log(error);
+        result.textContent = 'Не удалось удалить запись. Сервер не отвечает.';
+    }
 }
 
 if (diaryForm) {
     openDiary();
 
     document.querySelector('#exercise').addEventListener('change', updateRepsField);
+    document.querySelector('#diary-cancel').addEventListener('click', function () {
+        stopEdit();
+        document.querySelector('#diary-result').textContent = '';
+    });
 
     diaryForm.addEventListener('submit', async function (event) {
         event.preventDefault();
@@ -749,14 +950,7 @@ if (diaryForm) {
         const reps = document.querySelector('#reps').value;
         const weight = document.querySelector('#weight').value;
         const result = document.querySelector('#diary-result');
-        let ok = true;
-
-        if (date === '') {
-            showError('date', 'Выберите дату');
-            ok = false;
-        } else {
-            showError('date', '');
-        }
+        let ok = checkDate('date');
 
         if (exercise === '') {
             showError('exercise', 'Выберите упражнение');
@@ -783,8 +977,8 @@ if (diaryForm) {
             showError('reps', '');
         }
 
-        // вес можно не писать, например для подтягиваний
-        if (weight !== '' && (Number(weight) < 0 || Number(weight) > 500)) {
+        // вес можно не писать, например для подтягиваний, а у планки его нет совсем
+        if (!isTime && weight !== '' && (Number(weight) < 0 || Number(weight) > 500)) {
             showError('weight', 'Вес должен быть от 0 до 500 кг');
             ok = false;
         } else {
@@ -796,32 +990,37 @@ if (diaryForm) {
             return;
         }
 
-        let weightValue = null;
-        if (weight !== '') {
-            weightValue = Number(weight);
-        }
-
         const record = {
             exercise_id: Number(exercise),
             date: date,
             sets: Number(sets),
-            weight: weightValue
+            weight: null
         };
-        // для планки в поле записаны секунды, для остальных упражнений - повторы
+        // для планки в поле записаны секунды, для остальных упражнений – повторы и вес
         if (isTime) {
             record.seconds = Number(reps);
         } else {
             record.reps = Number(reps);
+            if (weight !== '') {
+                record.weight = Number(weight);
+            }
         }
 
         try {
-            const response = await sendData('/api/records', record);
+            let response;
+            if (editingId === null) {
+                response = await sendData('/api/records', record);
+            } else {
+                response = await sendData('/api/records/' + editingId, record, 'PUT');
+            }
 
             if (response.ok) {
-                result.textContent = 'Запись сохранена';
-                diaryForm.reset();
-                updateRepsField();
-                document.querySelector('#date').value = todayText();
+                if (editingId === null) {
+                    result.textContent = 'Запись сохранена';
+                } else {
+                    result.textContent = 'Изменения сохранены';
+                }
+                stopEdit();
                 await loadRecords();
             } else {
                 result.textContent = await getErrorText(response);
@@ -830,6 +1029,28 @@ if (diaryForm) {
             console.log(error);
             result.textContent = 'Не удалось сохранить запись. Сервер не отвечает.';
         }
+    });
+
+    // отбор записей по упражнению и датам
+    document.querySelector('#records-filter').addEventListener('submit', async function (event) {
+        event.preventDefault();
+        const filter = currentFilter();
+        if (filter.from !== '' && filter.to !== '' && filter.from > filter.to) {
+            showError('filter-to', 'Дата «по» раньше даты «с»');
+            return;
+        }
+        showError('filter-to', '');
+        try {
+            await loadRecords();
+        } catch (error) {
+            console.log(error);
+        }
+    });
+
+    document.querySelector('#filter-reset').addEventListener('click', async function () {
+        document.querySelector('#records-filter').reset();
+        showError('filter-to', '');
+        await loadRecords();
     });
 }
 
@@ -892,6 +1113,7 @@ async function openProfile() {
 
         document.querySelector('#profile-content').classList.remove('is-hidden');
         document.querySelector('#st-date').value = todayText();
+        document.querySelector('#st-date').max = todayText();
 
         await fillExerciseSelect(document.querySelector('#st-exercise'));
         await loadStrength();
@@ -1121,6 +1343,9 @@ async function loadStrength() {
 }
 
 async function deleteStrength(id) {
+    if (!confirm('Удалить результат?')) {
+        return;
+    }
     try {
         const response = await fetch('/api/strength/' + id, { method: 'DELETE' });
         if (response.ok) {
@@ -1193,11 +1418,8 @@ if (strengthForm) {
             showError('st-exercise', '');
         }
 
-        if (date === '') {
-            showError('st-date', 'Выберите дату');
+        if (!checkDate('st-date')) {
             ok = false;
-        } else {
-            showError('st-date', '');
         }
 
         const data = { exercise_id: Number(exercise), date: date };
@@ -1448,6 +1670,20 @@ function showFoods() {
         tPortion.textContent = 'На порцию ' + grams + ' г';
 
         li.append(title, brand, t100, createMacros(food, 100), tPortion, createMacros(food, grams));
+
+        // после входа продукт можно добавить в дневник питания
+        if (foodDiaryOn) {
+            const note = document.createElement('p');
+            note.className = 'result food-added';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn btn-small add-food';
+            button.textContent = 'В дневник';
+            button.addEventListener('click', function () {
+                addFood(food, button, note);
+            });
+            li.append(button, note);
+        }
         list.append(li);
     }
 }
@@ -1537,7 +1773,156 @@ async function searchFood() {
     }
 }
 
+// ===== дневник питания: что съел за день и сумма КБЖУ =====
+
+let foodDiaryOn = false;   // вошёл ли пользователь (дневник питания есть только после входа)
+
+function showFoodLog(data) {
+    const table = document.querySelector('#food-log');
+    table.textContent = '';
+
+    if (data.items.length === 0) {
+        document.querySelector('#no-food-log').classList.remove('is-hidden');
+        document.querySelector('#food-log-table').classList.add('is-hidden');
+    } else {
+        document.querySelector('#no-food-log').classList.add('is-hidden');
+        document.querySelector('#food-log-table').classList.remove('is-hidden');
+    }
+
+    for (const item of data.items) {
+        const row = document.createElement('tr');
+        addCell(row, item.product);
+        addCell(row, formatValue(item.grams, false), '', 'г');
+        addCell(row, formatValue(item.kcal, true), '', 'ккал');
+        addCell(row, formatValue(item.protein, false), 'Б');
+        addCell(row, formatValue(item.fat, false), 'Ж');
+        addCell(row, formatValue(item.carbs, false), 'У');
+
+        const cell = document.createElement('td');
+        cell.className = 'actions';
+        cell.append(createLinkButton('Удалить', function () {
+            deleteFood(item.id);
+        }));
+        row.append(cell);
+        table.append(row);
+    }
+
+    // строка «Итого за день»
+    document.querySelector('#total-kcal').textContent = formatValue(data.total.kcal, true);
+    document.querySelector('#total-protein').textContent = formatValue(data.total.protein, false);
+    document.querySelector('#total-fat').textContent = formatValue(data.total.fat, false);
+    document.querySelector('#total-carbs').textContent = formatValue(data.total.carbs, false);
+}
+
+async function loadFoodLog() {
+    const day = document.querySelector('#food-date').value;
+    const response = await fetch('/api/food-log?day=' + encodeURIComponent(day));
+
+    // не вошёл – показываем ссылку на вход
+    if (response.status === 401) {
+        foodDiaryOn = false;
+        document.querySelector('#food-diary-guest').classList.remove('is-hidden');
+        return;
+    }
+    if (!response.ok) {
+        throw new Error('Ошибка сервера: ' + response.status);
+    }
+
+    foodDiaryOn = true;
+    document.querySelector('#food-diary-content').classList.remove('is-hidden');
+    showFoodLog(await response.json());
+}
+
+// значение с одной цифрой после запятой (калории из кДж получаются с длинным хвостом)
+function round1(value) {
+    if (value === null) {
+        return null;
+    }
+    return Math.round(value * 10) / 10;
+}
+
+async function addFood(food, button, note) {
+    const grams = Number(document.querySelector('#food-grams').value);
+    note.classList.remove('is-error');
+
+    if (!(grams >= 1 && grams <= 2000)) {
+        showError('food-grams', 'Порция от 1 до 2000 г');
+        return;
+    }
+    if (!checkDate('food-date')) {
+        note.classList.add('is-error');
+        note.textContent = 'Проверьте дату в дневнике питания';
+        return;
+    }
+
+    let product = food.name;
+    if (food.brand) {
+        product += ' (' + food.brand + ')';
+    }
+
+    button.disabled = true;
+    try {
+        const response = await sendData('/api/food-log', {
+            date: document.querySelector('#food-date').value,
+            product: product.slice(0, 100),
+            grams: grams,
+            kcal: round1(food.kcal),
+            protein: round1(food.protein),
+            fat: round1(food.fat),
+            carbs: round1(food.carbs)
+        });
+
+        if (response.ok) {
+            note.textContent = 'Добавлено: ' + grams + ' г';
+            await loadFoodLog();
+        } else {
+            note.classList.add('is-error');
+            note.textContent = await getErrorText(response);
+        }
+    } catch (error) {
+        console.log(error);
+        note.classList.add('is-error');
+        note.textContent = 'Не удалось добавить. Сервер не отвечает.';
+    }
+    button.disabled = false;
+}
+
+async function deleteFood(id) {
+    try {
+        const response = await fetch('/api/food-log/' + id, { method: 'DELETE' });
+        if (response.ok) {
+            await loadFoodLog();
+        }
+    } catch (error) {
+        console.log(error);
+    }
+}
+
+async function openFoodDiary() {
+    const dateInput = document.querySelector('#food-date');
+    dateInput.value = todayText();
+    dateInput.max = todayText();
+
+    try {
+        await loadFoodLog();
+        // если продукты уже найдены, показываем у них кнопки «В дневник»
+        if (foodDiaryOn && foods.length > 0) {
+            showFoods();
+        }
+    } catch (error) {
+        console.log(error);
+    }
+
+    dateInput.addEventListener('change', async function () {
+        if (checkDate('food-date')) {
+            await loadFoodLog();
+        }
+    });
+}
+
 if (foodForm) {
+    openFoodDiary();
+
     foodForm.addEventListener('submit', function (event) {
         event.preventDefault();
         searchFood();

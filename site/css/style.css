@@ -764,6 +764,135 @@ details table {
     margin-top: 8px;
 }
 
+/* ===== дневник: кнопки формы, отбор записей, действия в таблице ===== */
+
+.form-buttons {
+    margin-top: 6px;
+}
+
+.form-buttons .btn {
+    margin-top: 0;
+}
+
+.records-filter {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0 14px;
+    max-width: none;
+    margin-bottom: 10px;
+}
+
+td.actions {
+    white-space: nowrap;
+    text-align: right;
+}
+
+td.actions .link-btn + .link-btn {
+    margin-left: 14px;
+}
+
+.link-btn.edit-btn {
+    color: var(--link);
+}
+
+/* на телефоне строки таблиц дневника превращаются в карточки, иначе они не помещаются по ширине */
+@media (max-width: 599px) {
+    .records-table thead,
+    .food-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .records-table tr,
+    .food-table tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 2px 12px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--line-soft);
+    }
+
+    .records-table td,
+    .food-table td,
+    .food-table tfoot th {
+        padding: 0;
+        border: none;
+    }
+
+    /* дневник: дата, упражнение и результат друг под другом, кнопки справа */
+    .records-table td:nth-child(1) {
+        flex-basis: 100%;
+        color: var(--muted);
+        font-size: 0.85rem;
+    }
+
+    .records-table td:nth-child(2) {
+        flex-basis: 100%;
+        font-weight: 600;
+    }
+
+    /* питание: название продукта на всю строку, ниже граммы и КБЖУ */
+    .food-table td:first-child,
+    .food-table tfoot th {
+        flex-basis: 100%;
+        font-weight: 600;
+    }
+
+    .food-table td[data-before]::before {
+        content: attr(data-before) " ";
+        color: var(--muted);
+    }
+
+    .food-table td[data-after]::after {
+        content: " " attr(data-after);
+        color: var(--muted);
+    }
+
+    td.actions {
+        margin-left: auto;
+    }
+}
+
+/* текст для программ экранного доступа, на экране не виден */
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ===== дневник питания ===== */
+
+.food-date {
+    max-width: 220px;
+}
+
+.food-table tfoot th,
+.food-table tfoot td {
+    border-bottom: none;
+    background: none;
+    color: var(--strong);
+    font-weight: 700;
+}
+
+.add-food {
+    margin-top: 12px;
+}
+
+.food-added {
+    margin: 8px 0 0;
+    font-size: 0.9rem;
+}
+
 /* ===== вход и регистрация: один блок по центру ===== */
 
 .auth {
@@ -873,6 +1002,15 @@ footer .copyright {
 
     .search-row .btn {
         margin-top: 30px;
+    }
+
+    .records-filter {
+        grid-template-columns: 2fr 1fr 1fr auto;
+        align-items: start;
+    }
+
+    .filter-buttons {
+        margin-top: 26px;
     }
 
     .footer-inner {
